@@ -1,0 +1,10 @@
+mod/*
+obj/*
+bin/*
+lib/*
+mechs/*
+src/Makefile.in
+src/*~
+src/*/*~
+src/*/*/*~
+.vscode
