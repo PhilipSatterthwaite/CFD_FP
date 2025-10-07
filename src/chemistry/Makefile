@@ -1,6 +1,6 @@
 include ../Makefile.in
 
-F90FILES = dropspecies.f90
+F90FILES = dropspecies.f90 dropmixture.f90
 
 LIBFILE = libchemistry.a
 
