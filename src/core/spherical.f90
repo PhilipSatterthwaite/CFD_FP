@@ -84,12 +84,15 @@ module spherical
      use fileio
      implicit none
  
-     integer :: p
-     character(len=str_long) :: lastline, line, header
+     integer :: p,s
+     character(len=str_long) :: line, header
      character(len=str_medium) :: filename
      integer :: ifile,ierr
      integer :: ncols
      logical :: exists
+
+     real(WP) :: dummy_rl
+     character(len=str_long) :: dummy_st
 
      filename = trim(project_dir) // "/output.Y"
 
@@ -104,21 +107,21 @@ module spherical
      do
         read(ifile,'(a)',iostat=ierr) line
         if (ierr .ne. 0) exit
-        if (len_trim(line) .gt. 0) then   ! only update if line is not blank
-            lastline = line
-            timestep = timestep + 1
-        else 
-            exit
-        end if
+        if (len_trim(line) == 0) exit
+         read(line,*) time, radius, mdot, qdot, (temperature(p), p = 1, NB)
+         do s = 1, nvap_specs
+            read(ifile,'(a)', iostat=ierr) line
+            if (ierr.ne. 0.or. len_trim(line) == 0) then
+               print *, "Error reading input file"
+            end if
+            read(line,*) dummy_st, dummy_rl, (vap_massfracs(s,p), p = 1, NB)
+         end do
+         timestep = timestep + 1
      end do
-     if (timestep.ne.0) then
-        read(lastline,*) time, radius, mdot, qdot, (temperature(p), p = 1, NB)
-     end if
      close(ifile)
      call iclose(ifile)
 
      call spherical_findstartprof
-
 
      return
    end subroutine spherical_readfile
@@ -143,10 +146,10 @@ module spherical
    subroutine spherical_computerhs(rhs, vel_, temp_next_, Y_next)
      implicit none
  
-     real(WP), dimension((2+nvap_specs-1),NB), intent(out) :: rhs
+     real(WP), dimension((2+nvap_specs),NB), intent(out) :: rhs
      real(WP), dimension(NB), intent(in) :: vel_
      real(WP), dimension(NB), intent(in) :: temp_next_
-     real(WP), dimension(nvap_specs-1,NB), intent(in) :: Y_next
+     real(WP), dimension(nvap_specs,NB), intent(in) :: Y_next
 
      real(WP), dimension(nvap_specs,0:NB+1) :: Y_full
      real(WP), dimension(0:NB+1) :: temp_next     
@@ -164,15 +167,19 @@ module spherical
      vel = vel_
      temp_next(1:NB) = temp_next_
 
+     !if (nvap_specs.eq.1) then
+     !    Y_full = 1.0_WP
+     !else
+     !   do p = 1,NB
+      !      Y_full(1:nvap_specs-1,p) = Y_next(:,p)
+      !      Y_full(nvap_specs,p) = 1.0_WP - sum(Y_next(:,p))
+     !   end do
+     !end if
      if (nvap_specs.eq.1) then
          Y_full = 1.0_WP
      else
-        do p = 1,NB
-            Y_full(1:nvap_specs-1,p) = Y_next(:,p)
-            Y_full(nvap_specs,p) = 1.0_WP - sum(Y_next(:,p))
-        end do
+         Y_full(:,1:NB) = Y_next(:,:)
      end if
-
      ! Temperature ghost points
      !cond_next(1)*(temp_next(2)-temp_ghost(1))/(2.0_WP*delB*radius) = 0
      !cond_next(NB)*(temp_ghost(2) - temp_next(NB-1))/(2.0_WP*delB*radius) = qdot
@@ -180,7 +187,7 @@ module spherical
       call dropmixture_computeconductivity(Y_full(:,NB),temp_next(NB),cond_next(NB))
       call dropmixture_computeheatcapacity(Y_full(:,NB),temp_next(NB),cp_next(NB))
       D_next(NB) = cond_next(NB) / (dens_next(NB)*cp_next(NB))
-      lewis_nums(:,NB) = 20.0_WP
+      lewis_nums(:,NB) = 1.0_WP
      
      temp_next(0) = temp_next(2)
      temp_next(NB+1) = temp_next(NB-1) + qdot/cond_next(NB)*(2.0_WP*delB*radius)
@@ -193,6 +200,7 @@ module spherical
      do s = 1,nvap_specs
         Y_full(s,NB+1) = Y_full(s,NB-1) + delB*lewis_nums(s,NB)/ &
            (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
+        Y_full(s,NB+1) = max(Y_full(s,NB+1),0.0_WP)
      end do
 
      do p=0,NB+1
@@ -200,7 +208,7 @@ module spherical
         call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
         call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
         D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
-        lewis_nums(:,p) = 20.0_WP
+        lewis_nums(:,p) = 1.0_WP
      end do
 
    ! Compute Surface regression rate (boundary velocity)
@@ -230,7 +238,7 @@ module spherical
         if (p.eq.1) then
             rhs(1,p) = vel(1)
         else if (p.eq.NB) then
-            rhs(1,p) =  vel(NB) - dR_dt
+            rhs(1,p) =  vel(NB) + dR_dt
         else
             ! Temporal term
             rhs(1,p) = (dens_next(p) - dens_array(p))/dt_temp
@@ -258,18 +266,16 @@ module spherical
 
         ! Thermal Diffusion
         if (p.eq.1) then
-            rhs(2,p) = (temp_next(2) - temp_next(1))/delB
+            !rhs(2,p) = (temp_next(2) - temp_next(1))/delB
+            diff_flux_p = (cond_next(p+1)+ cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
+            diff_flux_m = (cond_next(p-1)+ cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
+            rhs(2,p) = rhs(2,p) - 1.0_WP/radius**2*(diff_flux_p - diff_flux_m)/(delB)/(cp_next(p)*dens_next(p))
         else if (p.eq.NB) then
             diff_flux_p = (cond_next(p+1)+ cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
             diff_flux_m = (cond_next(p-1)+ cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
             rhs(2,p) = rhs(2,p) - diff_coeff*2.0_WP*beta(p)*cond_next(p)*(temp_next(p+1)-temp_next(p-1))&
                /(2.0_WP*delB)/(cp_next(p)*dens_next(p))
             rhs(2,p) = rhs(2,p) - beta(p)**2*diff_coeff*(diff_flux_p - diff_flux_m)/(delB)/(cp_next(p)*dens_next(p))
-            !diff_flux_p = (beta(p)+delB/2.0_WP)**2*(cond_next(p+1) &
-            !   + cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
-            !diff_flux_m = (beta(p)-delB/2.0_WP)**2*(cond_next(p-1) &
-            !   + cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
-            !rhs(2,p) = rhs(2,p) - diff_coeff*(diff_flux_p - diff_flux_m)/delB
         else
             diff_flux_p = (beta(p+1)**2*cond_next(p+1) &
                + beta(p)**2*cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
@@ -277,6 +283,7 @@ module spherical
                + beta(p)**2*cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
             rhs(2,p) = rhs(2,p) - diff_coeff*(diff_flux_p - diff_flux_m)/delB/(cp_next(p)*dens_next(p))
         end if
+
         ! Multicomponent term
          do s = 1,nvap_specs
             call dropspecies_computeheatcapacity(s,temp_next(p),cp_spec)
@@ -285,7 +292,7 @@ module spherical
          end do
 
         ! Species Equation ----------------------------------------------------------
-        do s = 1,(nvap_specs-1)
+        do s = 1,(nvap_specs)
             ! Temporal term
             rhs(2+s,p) = (Y_full(s,p) - vap_massfracs(s,p))/dt_temp
 
@@ -295,7 +302,10 @@ module spherical
          
             ! Diffusion
             if (p.eq.1) then
-                  rhs(2+s,p) = (Y_full(s,2) - Y_full(s,1))/delB
+                  !rhs(2+s,p) = (Y_full(s,2) - Y_full(s,1))/delB
+                  diff_flux_p = (dens_next(p+1)*D_next(p+1) + dens_next(p)*D_next(p))/2.0_WP*(Y_full(s,p+1)-Y_full(s,p))/delB
+                  diff_flux_m = (dens_next(p-1)*D_next(p-1) + dens_next(p)*D_next(p))/2.0_WP*(Y_full(s,p)-Y_full(s,p-1))/delB
+                  rhs(2+s,p) = rhs(2+s,p) - 1.0_WP/radius**2*(diff_flux_p - diff_flux_m)/(delB)/dens_next(p)
             else if (p.eq.NB) then
                   diff_flux_p = (dens_next(p+1)*D_next(p+1) + dens_next(p)*D_next(p))/2.0_WP*(Y_full(s,p+1)-Y_full(s,p))/delB
                   diff_flux_m = (dens_next(p-1)*D_next(p-1) + dens_next(p)*D_next(p))/2.0_WP*(Y_full(s,p)-Y_full(s,p-1))/delB
@@ -312,10 +322,14 @@ module spherical
         end do
      end do
      !!$OMP END PARALLEL DO
-     !print *, "this"
-     !print *, rhs(3,90:)
-     !print *, Y_full(:,NB)
-     !print *, Y_full(:,NB+1)
+
+     if (time.gt.8.1_WP) then
+        print *, dR_dt, temp_next(NB+1), Y_full(:,NB+1)
+        do p = 1,NB
+            print *, p, vel(p), temp_next(p), Y_full(:,p)
+            print *, p, rhs(:,p+1)
+        end do
+     end if
 
      return
    end subroutine spherical_computerhs
@@ -404,10 +418,10 @@ module spherical
   ! Initialize NVECTOR
     key = 3 ! KINSOL
     sptype = 0 ! Sparse matrix in CSC format
-    call FNVINITS(key, int((2+nvap_specs-1)*NB,8), kinerr)
+    call FNVINITS(key, int((2+nvap_specs)*NB,8), kinerr)
 
     ! Initialized dense direct
-    call FSUNDENSEMATINIT(key, int((2+nvap_specs-1)*NB,8), int((2+nvap_specs-1)*NB,8), kinerr)
+    call FSUNDENSEMATINIT(key, int((2+nvap_specs)*NB,8), int((2+nvap_specs)*NB,8), kinerr)
     call FSUNDENSELINSOLINIT(key,kinerr)
 
     ! Initialize GMRES
@@ -422,8 +436,8 @@ module spherical
     !globalstrat = 2 ! Dogleg
 
     ! Allocate memory for the KINSOL scalings
-    allocate(yscale((2+nvap_specs-1)*NB))
-    allocate(fscale((2+nvap_specs-1)*NB))
+    allocate(yscale((2+nvap_specs)*NB))
+    allocate(fscale((2+nvap_specs)*NB))
 
     ! Verbose
     !call FKINSETIIN("PRNT_LEVEL", 1, kinerr)
@@ -453,7 +467,7 @@ module spherical
     character(len=str_long) :: pdrs_dir
     logical :: exists
     integer :: ifile
-    integer :: p
+    integer :: p,s
 
     filename = trim(project_dir) // "/output.Y"
     pdrs_dir = trim(project_dir) // "/PDRs_runs"
@@ -487,6 +501,13 @@ module spherical
         do p = 1,NB
           write(ifile,'(1es20.12)',advance='no') init_temp
         end do
+         do s = 1, nvap_specs
+            write(ifile,*)
+            write(ifile,'(A20,A20,ES20.12,A20)', advance='no') trim(vap_species(s)), '', 0.0_WP, ''
+            do p = 1, NB
+               write(ifile,'(1es20.12)',advance='no') vap_massfracs(s,p)
+            end do
+         end do
         close(ifile)
         call iclose(ifile)
         call dropparser_read('Start profile',start_profile)
@@ -539,6 +560,13 @@ module spherical
       do p = 1, NB
          write(ifile,'(1es20.12)',advance='no') temperature(p)
       end do
+      do s = 1, nvap_specs
+         write(ifile,*)
+         write(ifile,'(A20,A20,ES20.12,A20)', advance='no') trim(vap_species(s)), '', mdot_vec(s), ''
+         do p = 1, NB
+            write(ifile,'(1es20.12)',advance='no') vap_massfracs(s,p)
+         end do
+      end do
       close(ifile)
       call iclose(ifile)
     end do
@@ -573,19 +601,19 @@ end subroutine spherical_solve
    use spherical
    implicit none
  
-   real(WP), dimension((2+nvap_specs-1)*NB) :: sol, solres
+   real(WP), dimension((2+nvap_specs)*NB) :: sol, solres
    integer :: kinerr_loc
  
-   real(WP), dimension((2+nvap_specs-1),NB) :: rhs
+   real(WP), dimension((2+nvap_specs),NB) :: rhs
    real(WP), dimension(NB) :: vel
    real(WP), dimension(NB) :: temp_next
-   real(WP), dimension(nvap_specs-1,NB) :: Y_next
+   real(WP), dimension(nvap_specs,NB) :: Y_next
    integer :: s
 
    ! Transfer the solution from the KINSOL array
    vel(1:NB) = sol(1:NB)
    temp_next(1:NB) = sol(NB+1:2*NB)
-   do s = 1,(nvap_specs-1)
+   do s = 1,(nvap_specs)
       Y_next(s,:) = sol((s+1)*NB+1:(s+2)*NB)
    end do
 
@@ -593,7 +621,7 @@ end subroutine spherical_solve
    ! Transfer the residual back to the KINSOL array
    solres(1:NB) = rhs(1,:)
    solres(NB+1:2*NB) = rhs(2,:)
-   do s = 1,(nvap_specs-1)
+   do s = 1,(nvap_specs)
       solres((s+1)*NB+1:(s+2)*NB) = rhs(s+2,:)
    end do
    kinerr_loc = 0
@@ -606,7 +634,7 @@ end subroutine spherical_solve
     implicit none
 
     integer :: iter, max_iter, s, p
-    real(WP), dimension((2+nvap_specs-1)*NB) :: sol
+    real(WP), dimension((2+nvap_specs)*NB) :: sol
 
 
     print *, 'update drop'
@@ -616,7 +644,7 @@ end subroutine spherical_solve
     ! Initial guess
     sol(1:NB) = velocity(1:NB)
     sol(NB+1:2*NB) = temperature(1:NB)
-    do s = 1,(nvap_specs-1)
+    do s = 1,(nvap_specs)
        sol((s+1)*NB+1:(s+2)*NB) = vap_massfracs(s,:)
     end do
 
@@ -642,18 +670,16 @@ end subroutine spherical_solve
       fscale(1:NB) = 1.0_WP/maxval(velocity/dt_temp)
       fscale(NB+1:2*NB) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
 
-      do s = 1,(nvap_specs-1)
+      do s = 1,(nvap_specs)
          yscale((s+1)*NB+1:(s+2)*NB) = 1.0_WP/maxval(vap_massfracs(s,:))
          fscale((s+1)*NB+1:(s+2)*NB) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
-         fscale((s+1)*NB+1) = 1.0_WP/(maxval(vap_massfracs(s,:))*NB)
+         !fscale((s+1)*NB+1) = 1.0_WP/(maxval(vap_massfracs(s,:))*NB)
       end do
-      fscale = 1.0_WP/30.0_WP
+      !fscale = 1.0_WP/30.0_WP
 
+      !print *, temperature(NB), vap_massfracs(:,NB), mdot_vec
       do
         call FKINSOL(sol, globalstrat, yscale, fscale, kinerr)
-        !print *, sol(2*NB), sol(3*NB), sol(4*NB), sol(5*NB)
-        !stop
-
         if (kinerr.eq.0 .or. kinerr.eq.1) exit
       end do
 
@@ -662,25 +688,31 @@ end subroutine spherical_solve
       velocity(1:NB) = sol(1:NB)
 
       temperature(1:NB) = sol(NB+1:2*NB)
-      do s = 1,(nvap_specs-1)
-         vap_massfracs(s,:) = sol((s+1)*NB+1:(s+2)*NB)
+      do s = 1,(nvap_specs)
+         vap_massfracs(s,:) = abs(sol((s+1)*NB+1:(s+2)*NB))
+      end do
+      do p = 1,NB
+         vap_massfracs(:,p) = vap_massfracs(:,p)/(sum(vap_massfracs(:,p)))
       end do
 
-     if (nvap_specs.eq.1) then
-         vap_massfracs(1,:) = 1.0_WP
-     else
-        do p = 1,NB
-            vap_massfracs(nvap_specs,p) = 1.0_WP - sum(vap_massfracs(1:nvap_specs-1,p))
-        end do
-     end if
+     !if (nvap_specs.eq.1) then
+     !    vap_massfracs(1,:) = 1.0_WP
+     !else
+        !do p = 1,NB
+        !    vap_massfracs(nvap_specs,p) = 1.0_WP - sum(vap_massfracs(1:nvap_specs-1,p))
+        !end do
+     !end if
       !print *, temperature(NB)
       !print *, vap_massfracs(:,NB)
       !stop
       call spherical_updatethermprops
 
-      radius = radius + velocity(NB)*dt_temp
+      radius = radius - velocity(NB)*dt_temp
     end do
-    print *, temperature(NB), vap_massfracs(:,NB)
+    print *, "massfracs"
+    print *, temperature(NB), sum(vap_massfracs(1,:))/NB,sum(vap_massfracs(2,:))/NB,&
+       sum(vap_massfracs(3,:))/NB,sum(vap_massfracs(4,:))/NB
+       print *, temperature(NB), vap_massfracs(:,NB)
     time = time + delt_glob
     timestep = timestep + 1
 
