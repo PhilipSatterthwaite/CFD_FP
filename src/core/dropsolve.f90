@@ -5,6 +5,7 @@ program dropsolve
   implicit none
 
 
+  integer :: infracs
   character(len=str_medium) :: input_name
 
     interface
@@ -23,13 +24,24 @@ program dropsolve
   call dropparser_init
   call dropparser_parsefile(input_name)
 
-  print *, "Initializing Droplet Code"
-  call spherical_initialize
-  print *, "Running Solve"
-  call spherical_solve
-  print *, "Finalizing Droplet Code"
-  call spherical_finalize
+  call dropparser_getsize('Vaporizing species',infracs)
+  call dropspecies_initialize(infracs/2)
 
+  if (infracs/2.eq.1) then
+      print *, "Initializing Droplet Code"
+      call spherical_initialize
+      print *, "Running Solve"
+      call spherical_solve
+      print *, "Finalizing Droplet Code"
+      call spherical_finalize
+  else
+      print *, "Initializing Droplet Code"
+      call sphericalmult_initialize
+      print *, "Running Solve"
+      call sphericalmult_solve
+      print *, "Finalizing Droplet Code"
+      call sphericalmult_finalize
+  end if
   ! Read input file: ----------------------------------------------
   ! Polynomial relations:
   !   density

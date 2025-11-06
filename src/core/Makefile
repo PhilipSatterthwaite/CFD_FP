@@ -1,6 +1,6 @@
 include ../Makefile.in
 
-F90FILES = pdrswrapper.f90 spherical.f90 dropsolve.f90
+F90FILES = pdrswrapper.f90 spherical.f90 sphericalmult.f90 dropsolve.f90
 LIBFILE = libcore.a
 
 OFILES = $(F90FILES:.f90=.o)
