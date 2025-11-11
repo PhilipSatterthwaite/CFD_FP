@@ -160,7 +160,7 @@ module spherical
      temp_next(1:NB) = temp_next_
 
 
-      do p=1,NB
+     do p=1,NB
         call dropspecies_computedensity(1,temp_next(p),dens_next(p))
         call dropspecies_computeconductivity(1,temp_next(p),cond_next(p))
         call dropspecies_computeheatcapacity(1,temp_next(p),cp_next(p))

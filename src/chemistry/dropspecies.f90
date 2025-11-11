@@ -42,10 +42,10 @@ subroutine dropspecies_computeheatcapacity(iSpec,temp,cp)
   real(WP), intent(out) :: cp
 
   if (iSpec.eq.1) then
-      ! n-heptane
-      cp = 101.121_WP + 9.7739e-1_WP*temp - 3.0712e-3_WP*temp**2 + 4.1844e-6_WP*temp**3 !(double checked)
+    ! n-heptane
+    cp = 101.121_WP + 9.7739e-1_WP*temp - 3.0712e-3_WP*temp**2 + 4.1844e-6_WP*temp**3 !(double checked)
   else if (iSpec.eq.2) then
-  ! n-decane
+    ! n-decane
     cp = 79.741_WP + 1.6926_WP*temp - 4.5287E-3_WP*temp**2 + 4.9769e-6_WP*temp**3 !(double checked)
   else if (iSpec.eq.3) then
     ! n-dodecane

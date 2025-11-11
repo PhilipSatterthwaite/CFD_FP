@@ -176,6 +176,9 @@ subroutine dropmixture_computedifffluxes(massfracs, X_grad, temp, jmass_flux)
       call mixture_computeactivitycoeffs(molfracs_adj,temp,gamma_plus) !TODO check this is right (think it is now)
 
       gamma_grad = molfracs_short(i)*(gamma_plus(i)-gamma_vals(i))/h
+      if (molfracs_short(i).le.0.0_WP) then
+         gamma_grad = 0.0_WP
+      end if
       if (i.eq.j) then
          diff_matrix(i,j) = molfracs_short(i)/lambda_ins(i) + sum(molfracs_short(:)/lambda(i,:)) &
             + molfracs(n)/lambda_ins(i) - molfracs_short(i)/lambda(i,i)
@@ -186,8 +189,7 @@ subroutine dropmixture_computedifffluxes(massfracs, X_grad, temp, jmass_flux)
       end if
     end do
   end do
-  !print *, gammas
-
+  !print *, gammas 
   
   call invert_matrix(diff_matrix, Binv, nvap_specs-1)
 
@@ -196,6 +198,7 @@ subroutine dropmixture_computedifffluxes(massfracs, X_grad, temp, jmass_flux)
   !call dropmixture_computedensity(massfracs, temp, dens_mix)
   !c_tot = dens_mix/W_mix  
 
+  !print *, gammas
   J_flux_short = -c_tot*matmul(Binv,matmul(gammas, X_grad(1:nvap_specs-1)))
   !J_flux_short = -c_tot*matmul(Binv, matmul(gammas, X_grad(1:nvap_specs-1)))
  
@@ -208,21 +211,21 @@ subroutine dropmixture_computedifffluxes(massfracs, X_grad, temp, jmass_flux)
   !print *, sum(J_flux)
 
   ! Convert from molar fluxes to mass fluxes
-  
+  !print *, J_flux
   jmass_flux_u(:) = dens_tot*massfracs(:)*J_flux(:)/(c_tot*molfracs(:))
   jmass_flux = 0.0_WP
   do i = 1,nvap_specs-1
      do j = 1,nvap_specs-1
         if (i.eq.j) then
-           B_ij = 1.0_WP - massfracs_short(i)*(1.0_WP - (massfracs(n)*molfracs_short(j))/(molfracs(n)*massfracs_short(j)))
+          B_ij = 1.0_WP - massfracs_short(i)*(1.0_WP - (massfracs(n)*molfracs_short(j))/(molfracs(n)*massfracs_short(j)))
         else
-           B_ij = 0.0_WP - massfracs_short(i)*(1.0_WP - (massfracs(n)*molfracs_short(j))/(molfracs(n)*massfracs_short(j)))
+          B_ij = 0.0_WP - massfracs_short(i)*(1.0_WP - (massfracs(n)*molfracs_short(j))/(molfracs(n)*massfracs_short(j)))
         end if
-        !print *, i,j,B_ij
         jmass_flux(i) = jmass_flux(i) + B_ij*jmass_flux_u(j)
      end do
   end do
   jmass_flux(n) = -sum(jmass_flux(1:nvap_specs-1))
+  !print *, "JJ", jmass_flux
   !jmass_flux = jmass_flux*1.0e3_WP
   !print *, "2", jmass_flux
   !print *, jmass_flux, J_flux, jmass_flux_u, sum(jmass_flux)

@@ -29,6 +29,8 @@ module sphericalmult
    character(len=str_medium) :: project_dir
    character(len=str_medium) :: drop_type
 
+   real(WP) :: Fo_no
+
    character(len=str_medium) :: start_profile
 
    logical :: use_fugacity
@@ -189,60 +191,9 @@ module sphericalmult
          end do
      end do
 
-     ! Temperature ghost points
-     !cond_next(1)*(temp_next(2)-temp_ghost(1))/(2.0_WP*delB*radius) = 0
-     !cond_next(NB)*(temp_ghost(2) - temp_next(NB-1))/(2.0_WP*delB*radius) = qdot
-     temp_next(0) = temp_next(2)
-     temp_next(NB+1) = temp_next(NB-1) + qdot/cond_next(NB)*(2.0_WP*delB*radius)
 
 
-     ! Mass fraction ghost points
-     Y_full(:,0) = Y_full(:,2)
-     !mdot_vec(s)/(4.0_WP*pi*radius**2) = mdot*Y_full(s,NB)/(4.0_WP*pi*radius**2)-(Y_full(s,NB+1) - Y_full(s,NB-1))/(2.0_WP*radius*delB)*dens_next(NB)*D_next(NB)
-     !(mdot*Y_full(s,NB) - mdot_vec(s))/(4.0_WP*pi*radius**2)*(2.0_WP*radius*delB)/(dens_next(NB)*D_next(NB)) = (Y_full(s,NB+1) - Y_full(s,NB-1))
-     !(mdot*Y_full(s,NB) - mdot_vec(s))/(2.0_WP*pi*radius)*(delB)/(dens_next(NB)*D_next(NB)) = (Y_full(s,NB+1) - Y_full(s,NB-1))
-     if (unityLe) then
-         do s = 1,nvap_specs
-            Y_full(s,NB+1) = Y_full(s,NB-1) + delB/ &
-               (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
-         end do
-     else
-         surface_MFs = Y_full(1:nvap_specs-1,NB)
-         call newton_solve(surface_MFs, nvap_specs-1, 1.0e-6_WP, 1000)
-
-         Y_full(1:nvap_specs-1,NB+1) = surface_MFs
-         Y_full(nvap_specs,NB+1) = 1.0_WP - sum(surface_MFs)
-         !print *, "DD", Y_full(:,NB+1)
-
-        !  do s = 1,nvap_specs
-         !   Y_full(s,NB+1) = Y_full(s,NB-1) + delB/ &
-        !       (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
-         !end do
-        ! print *, "Le", Y_full(:,NB+1)
-     end if
-
-     p=0
-      call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
-      call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
-      call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
-      D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
-
-      call dropmixture_computemolarmass(Y_full(:,p), W_mix)
-      do s = 1,nvap_specs
-         X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
-      end do
-
-     p=NB+1
-      call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
-      call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
-      call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
-      D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
-
-      call dropmixture_computemolarmass(Y_full(:,p), W_mix)
-      do s = 1,nvap_specs
-         X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
-      end do
-
+     
    ! Compute Surface regression rate (boundary velocity)
     int1 = 0.0_WP
     int2 = 0.0_WP
@@ -282,7 +233,64 @@ module sphericalmult
 
     vel(NB) = -dR_dt
 
-   radius_loc = radius + dR_dt*dt_temp
+    radius_loc = radius + dR_dt*dt_temp
+
+
+     ! Temperature ghost points
+     !cond_next(1)*(temp_next(2)-temp_ghost(1))/(2.0_WP*delB*radius) = 0
+     !cond_next(NB)*(temp_ghost(2) - temp_next(NB-1))/(2.0_WP*delB*radius) = qdot
+     temp_next(0) = temp_next(2)
+     temp_next(NB+1) = temp_next(NB-1) + qdot/cond_next(NB)*(2.0_WP*delB*radius)
+
+     !print *, "Yfull", Y_full(1:nvap_specs-1,NB)
+
+     ! Mass fraction ghost points
+     Y_full(:,0) = Y_full(:,2)
+     !mdot_vec(s)/(4.0_WP*pi*radius**2) = mdot*Y_full(s,NB)/(4.0_WP*pi*radius**2)-(Y_full(s,NB+1) - Y_full(s,NB-1))/(2.0_WP*radius*delB)*dens_next(NB)*D_next(NB)
+     !(mdot*Y_full(s,NB) - mdot_vec(s))/(4.0_WP*pi*radius**2)*(2.0_WP*radius*delB)/(dens_next(NB)*D_next(NB)) = (Y_full(s,NB+1) - Y_full(s,NB-1))
+     !(mdot*Y_full(s,NB) - mdot_vec(s))/(2.0_WP*pi*radius)*(delB)/(dens_next(NB)*D_next(NB)) = (Y_full(s,NB+1) - Y_full(s,NB-1))
+     if (unityLe) then
+         do s = 1,nvap_specs
+            Y_full(s,NB+1) = Y_full(s,NB-1) + delB/ &
+               (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
+         end do
+     else
+         surface_MFs = Y_full(2:nvap_specs,NB)
+         call newton_solve(surface_MFs, nvap_specs-1, 1.0e-6_WP, 20)
+
+         Y_full(2:nvap_specs,NB+1) = surface_MFs
+         Y_full(1,NB+1) = 1.0_WP - sum(surface_MFs)
+         !print *, "DD", Y_full(:,NB+1)
+
+        !  do s = 1,nvap_specs
+         !   Y_full(s,NB+1) = Y_full(s,NB-1) + delB/ &
+        !       (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
+         !end do
+        ! print *, "Le", Y_full(:,NB+1)
+     end if
+
+     p=0
+      call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
+      call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
+      call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
+      D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
+
+      call dropmixture_computemolarmass(Y_full(:,p), W_mix)
+      do s = 1,nvap_specs
+         X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
+      end do
+
+     p=NB+1
+      call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
+      call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
+      call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
+      D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
+
+      call dropmixture_computemolarmass(Y_full(:,p), W_mix)
+      do s = 1,nvap_specs
+         X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
+      end do
+
     
    if (.not.unityLe .or. .true.) then
       do p=2,NB
@@ -296,7 +304,7 @@ module sphericalmult
    
      rhs = 0.0_WP
      
-     !!$OMP PARALLEL DO PRIVATE(p,geo_adv, flow_adv, diff_coeff, diff_flux_p, diff_flux_m,cp_spec)
+     !$OMP PARALLEL DO PRIVATE(p,geo_adv, flow_adv, diff_coeff, diff_flux_p, diff_flux_m,cp_spec)
      do p=1,NB
         geo_adv = - beta(p)/radius_loc*dR_dt
         flow_adv = 1.0_WP/(beta(p)**2*radius_loc)
@@ -333,8 +341,8 @@ module sphericalmult
 
         ! Thermal Diffusion
         if (p.eq.1) then
-            diff_flux_p = (cond_next(p+1)+ cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
-            diff_flux_m = (cond_next(p-1)+ cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
+            diff_flux_p = (cond_next(p+1) + cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
+            diff_flux_m = (cond_next(p-1) + cond_next(p))/2.0_WP*(temp_next(p)-temp_next(p-1))/delB
             rhs(2,p) = rhs(2,p) - 1.0_WP/radius_loc**2*(diff_flux_p - diff_flux_m)/(delB)/(cp_next(p)*dens_next(p))
         else if (p.eq.NB) then
             diff_flux_p = (cond_next(p+1)+ cond_next(p))/2.0_WP*(temp_next(p+1)-temp_next(p))/delB
@@ -423,8 +431,13 @@ module sphericalmult
             end do
          end if
      end do
-     !!$OMP END PARALLEL DO
+     !$OMP END PARALLEL DO
 
+     !print *, dR_dt*dt_temp/(delB*radius_loc)
+     !print *, maxval(abs(J_flux_array(:,NB)))*dt_temp/(delB*radius_loc)**2 & 
+     !    /(maxval(abs(Y_full(:,NB)-Y_full(:,NB-1)))/(delB*radius_loc))
+     Fo_no = abs(maxval(abs(J_flux_array(:,NB)))*delt_glob/(delB*radius_loc)**2 & 
+         /(maxval(abs(Y_full(:,NB)-Y_full(:,NB-1)))/(delB*radius_loc)))
      return
 
      contains 
@@ -442,8 +455,8 @@ module sphericalmult
          real(WP), dimension(nvap_specs) :: X_ghost, X_grad_local, J_flux_local
          integer :: m
 
-         massfracs(1:nvap_specs-1) = massfracs_s
-         massfracs(nvap_specs) = 1.0_WP - sum(massfracs_s)
+         massfracs(2:nvap_specs) = massfracs_s
+         massfracs(1) = 1.0_WP - sum(massfracs_s)
          
          ! Update ghost point composition
          call dropmixture_computemolarmass(massfracs(:), W_mix_local)
@@ -452,14 +465,15 @@ module sphericalmult
          end do
          
          ! Compute gradient using LOCAL ghost point
-         X_grad_local(:) = (X_ghost(:) - X_full(:,NB-1))/(2.0_WP*delB*radius)
+         X_grad_local(:) = (X_ghost(:) - X_full(:,NB-1))/(2.0_WP*delB*radius_loc)
          !X_grad_local = 0.0_WP
          ! Compute diffusion fluxes
          call dropmixture_computedifffluxes(Y_full(:,NB), X_grad_local, temp_next(NB), J_flux_local)
-
          ! Residual
-         fvec = (mdot*Y_full(1:nvap_specs-1,NB) - mdot_vec(1:nvap_specs-1))/(4.0_WP*pi*radius**2) &
-            + J_flux_local(1:nvap_specs-1)
+         !print *, "X", X_grad_local, X_ghost
+         !print *, "J", J_flux_local
+         fvec = (mdot*Y_full(2:nvap_specs,NB) - mdot_vec(2:nvap_specs))/(4.0_WP*pi*radius_loc**2) &
+            + J_flux_local(2:nvap_specs)
          !fvec = (mdot*Y_full(1:nvap_specs-1,NB) - mdot_vec(1:nvap_specs-1))/(4.0_WP*pi*radius**2) & 
          !   -dens_next(NB)*D_next(NB)*(massfracs_s - Y_full(1:nvap_specs-1,NB-1))/(2.0_WP*radius*delB)
          !print *, J_flux_local(1:nvap_specs-1), &
@@ -484,7 +498,9 @@ module sphericalmult
          do iter = 1, maxiter
 
             ! Evaluate function
+            !print *, "x", x
             call evaluate_function(x, fvec)
+            !print *, "f", fvec
 
             !print *, x
             !print *, fvec, maxval(abs(fvec))
@@ -612,6 +628,8 @@ module sphericalmult
    timestep = 0
    time = 0.0_WP
    radius = init_rad
+
+   Fo_no = 10000
 
    ! Set up project, read input file if present
    call dropparser_read('Project directory', project_dir)
@@ -751,7 +769,7 @@ module sphericalmult
          vap_molfracs(s) = vap_massfracs(s,NB)*W_mix/spec_molarmasses(s)
       end do
       call pdrswrapper_run(timestep,radius,cond_array(NB)/(delB*radius), &
-          temperature(NB-1), vap_species, vap_molfracs, filename, start_profile, &
+          temperature(NB), vap_species, vap_molfracs, filename, start_profile, &
           mdot_vec, qdot)
 
       if (any(mdot_vec.lt.0.0_WP)) then
@@ -760,9 +778,9 @@ module sphericalmult
             mdot_vec(s) = max(mdot_vec(s), 0.0_WP)
          end do
       end if
-      print *, "mdot", mdot_vec
+      !print *, "mdot", mdot_vec
       mdot = sum(mdot_vec)
-      print *, time, radius, radius**2/init_rad**2, mdot, qdot
+      print *, time, radius, radius**2/init_rad**2, mdot, qdot, vap_massfracs(:,NB)
 
       ! Update liquid phase for next time step
       call sphericalmult_updatedroplet
@@ -854,12 +872,12 @@ end subroutine sphericalmult_solve
     integer :: iter, max_iter, s, p
     real(WP), dimension((2+nvap_specs)*NB-2) :: sol
 
-    real(WP) :: int1
-
-    print *, 'update drop'
+    !print *, 'update drop'
     
-    max_iter = 10 !TODO set to CFL
+    !max_iter = 100 !TODO set to CFL
+    max_iter = max(1,int(Fo_no))
     dt_temp = delt_glob/max_iter
+    print *, Fo_no, max_iter
 
     ! Initial guess
     sol(1:NB-2) = velocity(2:NB-1)
@@ -870,17 +888,9 @@ end subroutine sphericalmult_solve
 
     call sphericalmult_updatethermprops
 
-    int1 = 0.0_WP
-    do p = 2,NB-1
-      int1 = int1 + dens_array(p)*4.0_WP*pi*(beta(p)*radius)**2*(delB*radius)
-    end do
-    int1 = int1 + dens_array(1)*4.0_WP*pi*(beta(2)*radius)**2*(delB*radius)/2.0_WP
-    int1 = int1 + dens_array(NB)*4.0_WP*pi*(beta(NB)*radius)**2*(delB*radius)/2.0_WP
-
-    print *, int1, int1 - mdot*delt_glob
 
     ! Solve 
-    do iter = 1,max_iter
+    do iter = 1,min(max_iter, 50)
 
       ! Set the KINSOL scalings
       yscale = 1.0_WP
@@ -889,22 +899,22 @@ end subroutine sphericalmult_solve
       yscale(NB+1-2:2*NB-2) = 1.0_WP/maxval(abs(temperature))
 
 
-      fscale = 1.0_WP/30.0_WP
+      !fscale = 1.0_WP/30.0_WP
 
       !fscale(1) = 1.0_WP/maxval(abs(velocity))
       !fscale(NB) = 1.0_WP/maxval(abs(velocity))
       !fscale(NB+1) = 1.0_WP/maxval(abs(temperature))
 
       
-      fscale(1:NB-2) = 1.0_WP/maxval(velocity/dt_temp)
-      fscale(NB+1-2:2*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
+      !fscale(1:NB-2) = 1.0_WP/maxval(velocity/dt_temp)
+      !fscale(NB+1-2:2*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
 
       do s = 1,(nvap_specs)
          yscale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:))
-         fscale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
+         !scale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
          !fscale((s+1)*NB+1) = 1.0_WP/(maxval(vap_massfracs(s,:))*NB)
       end do
-      yscale = 1.0_WP
+      !yscale = 1.0_WP
       fscale = 1.0_WP
 
       do
@@ -913,39 +923,33 @@ end subroutine sphericalmult_solve
       end do
 
       ! Update base
-      velocity(2:NB) = sol(1:NB-2)
-      velocity(0) = 0.0_WP
+      velocity(2:NB-1) = sol(1:NB-2)
+      velocity(1) = 0.0_WP
       velocity(NB) = -dR_dt
       temperature(1:NB) = sol(NB+1-2:2*NB-2)
       do s = 1,(nvap_specs)
-         vap_massfracs(s,:) = max(sol((s+1)*NB+1-2:(s+2)*NB-2),0.0_WP)
+         vap_massfracs(s,:) = max(sol((s+1)*NB+1-2:(s+2)*NB-2),1.0e-16_WP)
+         !vap_massfracs(s,:) = sol((s+1)*NB+1-2:(s+2)*NB-2)
       end do
       !print *, vap_massfracs(:,NB)
       do p = 1,NB
          vap_massfracs(:,p) = vap_massfracs(:,p)/(sum(vap_massfracs(:,p)))
       end do
 
-      !print *, temperature(NB), vap_massfracs(:,NB)
+      print *, iter, temperature(NB), vap_massfracs(:,NB)
       !stop
       call sphericalmult_updatethermprops
       
 
       radius = radius + dR_dt*dt_temp
+      time = time + dt_temp
     end do
     
-    int1 = 0.0_WP
-    do p = 2,NB-1
-      int1 = int1 + dens_array(p)*4.0_WP*pi*(beta(p)*radius)**2*(delB*radius)
-    end do
-    int1 = int1 + dens_array(1)*4.0_WP*pi*(beta(2)*radius)**2*(delB*radius)/2.0_WP
-    int1 = int1 + dens_array(NB)*4.0_WP*pi*(beta(NB)*radius)**2*(delB*radius)/2.0_WP
-    print *, int1, int1 - mdot*delt_glob
-
-    print *, "massfracs"
-    print *, temperature(NB), sum(vap_massfracs(1,:))/NB,sum(vap_massfracs(2,:))/NB,&
-       sum(vap_massfracs(3,:))/NB,sum(vap_massfracs(4,:))/NB
-    print *, temperature(NB), vap_massfracs(:,NB)
-    time = time + delt_glob
+    !print *, "massfracs"
+    !print *, temperature(NB), sum(vap_massfracs(1,:))/NB,sum(vap_massfracs(2,:))/NB,&
+    !   sum(vap_massfracs(3,:))/NB,sum(vap_massfracs(4,:))/NB
+    !print *, temperature(NB), vap_massfracs(:,NB)
+    !time = time + delt_glob
     timestep = timestep + 1
 
   end subroutine sphericalmult_updatedroplet
