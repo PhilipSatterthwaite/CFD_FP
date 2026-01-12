@@ -119,7 +119,7 @@ subroutine dropspecies_computedensity(iSpec,temp,rho)
   real(WP), intent(out) :: rho
 
   if (iSpec.eq.1) then
-    ! n-ptane
+    ! n-heptane
     rho = 0.23237_WP*0.26020_WP**(-(1.0_WP-temp/540.26_WP)**0.27910_WP) !(double checked)
   else if (iSpec.eq.2) then
     ! n-decane

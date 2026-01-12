@@ -6,6 +6,9 @@ module sphericalmult
  
    ! Temperature
    real(WP), dimension(:), pointer :: temperature
+
+   ! Pressure
+   real(WP) :: pressure
    
    ! Velocity
    real(WP), dimension(:), pointer :: velocity
@@ -61,7 +64,7 @@ module sphericalmult
    real(WP), dimension(10) :: rout
    real(WP), dimension(:), pointer :: yscale, fscale
    integer :: kinerr
-   integer :: key, globalstrat,sptype
+   integer :: key, globalstrat
 
    contains
  
@@ -166,7 +169,7 @@ module sphericalmult
      real(WP) :: int1, int2
      real(WP) :: cp_spec
 
-     real(WP), dimension(nvap_specs, NB) :: J_flux_array
+     real(WP), dimension(nvap_specs, 0:NB+1) :: J_flux_array
      real(WP), dimension(nvap_specs, 0:NB+1) :: X_full
      real(WP) :: W_mix, W_spec
      real(WP), dimension(nvap_specs) :: X_grad
@@ -180,19 +183,18 @@ module sphericalmult
       Y_full(:,1:NB) = Y_next(:,:)
 
       do p=1,NB
-        call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
-        call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
-        call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
-        D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
+         call dropmixture_computedensity(Y_full(:,p), temp_next(p), dens_next(p))
+         !call mixture_computedensity((/0.0_WP,Y_full(:,p)/), temp_next(p), pressure, .true., dens_next(p))
+
+         call dropmixture_computeconductivity(Y_full(:,p),temp_next(p), cond_next(p))
+         call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p), cp_next(p))
+         D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
 
          call dropmixture_computemolarmass(Y_full(:,p), W_mix)
          do s = 1,nvap_specs
             X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
          end do
-     end do
-
-
-
+      end do
      
    ! Compute Surface regression rate (boundary velocity)
     int1 = 0.0_WP
@@ -255,11 +257,13 @@ module sphericalmult
                (2.0_WP*pi*radius*dens_next(NB)*D_next(NB))*(mdot*Y_full(s,NB)-mdot_vec(s))
          end do
      else
+         print *, "surface mfs"
          surface_MFs = Y_full(2:nvap_specs,NB)
-         call newton_solve(surface_MFs, nvap_specs-1, 1.0e-6_WP, 20)
+         call newton_solve(surface_MFs, nvap_specs-1, 1.0e-2_WP, 1000)
 
          Y_full(2:nvap_specs,NB+1) = surface_MFs
          Y_full(1,NB+1) = 1.0_WP - sum(surface_MFs)
+         print *, Y_full(:,NB+1)
          !print *, "DD", Y_full(:,NB+1)
 
         !  do s = 1,nvap_specs
@@ -271,6 +275,7 @@ module sphericalmult
 
      p=0
       call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
+      !call mixture_computedensity((/0.0_WP,Y_full(:,p)/), temp_next(p), pressure, .true., dens_next(p))
       call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
       call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
       D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
@@ -279,9 +284,13 @@ module sphericalmult
       do s = 1,nvap_specs
          X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
       end do
+      X_grad(:) = (X_full(:,p+1) - X_full(:,p))/(delB*radius_loc)
+      call dropmixture_computedifffluxes(Y_full(:,p),X_grad,temp_next(p),J_flux_array(:,p))
+
 
      p=NB+1
       call dropmixture_computedensity(Y_full(:,p),temp_next(p),dens_next(p))
+      !call mixture_computedensity((/0.0_WP,Y_full(:,p)/), temp_next(p), pressure, .true., dens_next(p))
       call dropmixture_computeconductivity(Y_full(:,p),temp_next(p),cond_next(p))
       call dropmixture_computeheatcapacity(Y_full(:,p),temp_next(p),cp_next(p))
       D_next(p) = cond_next(p) / (dens_next(p)*cp_next(p))
@@ -290,16 +299,17 @@ module sphericalmult
       do s = 1,nvap_specs
          X_full(s,p) = Y_full(s,p)*W_mix/spec_molarmasses(s)
       end do
+      X_grad(:) = (X_full(:,p) - X_full(:,p-1))/(delB*radius_loc)
+      call dropmixture_computedifffluxes(Y_full(:,p),X_grad,temp_next(p),J_flux_array(:,p))
 
-    
    if (.not.unityLe .or. .true.) then
-      do p=2,NB
+      do p=1,NB
          X_grad(:) = (X_full(:,p+1) - X_full(:,p-1))/(2.0_WP*delB*radius_loc)
          call dropmixture_computedifffluxes(Y_full(:,p),X_grad,temp_next(p),J_flux_array(:,p))
          if (J_flux_array(1,p).ne.J_flux_array(1,p)) stop
          !print *, p, sum(J_flux_array(:,p))
       end do
-      J_flux_array(:,1) = 0.0_WP
+      !J_flux_array(:,1) = 0.0_WP
    end if
    
      rhs = 0.0_WP
@@ -420,10 +430,14 @@ module sphericalmult
 
                   ! Diffusion
                   if (p.eq.1) then
-                     rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/radius_loc*(J_flux_array(s,p+1) - J_flux_array(s,p))/(delB)/dens_next(p)
+                     !rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/radius_loc*(J_flux_array(s,p+1) - J_flux_array(s,p))/(delB)/dens_next(p)
+                     rhs(2+s,p) = rhs(2+s,p) + &
+                        1.0_WP/radius_loc*(J_flux_array(s,p+1) - J_flux_array(s,p-1))/(2.0_WP*delB)/dens_next(p)
                   else if (p.eq.NB) then
-                     rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/(beta(p)**2*radius_loc) &
-                        *(beta(p)**2*J_flux_array(s,p) - beta(p-1)**2*J_flux_array(s,p-1))/(delB)/dens_next(p)
+                     !rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/(beta(p)**2*radius_loc) &
+                     !   *(beta(p)**2*J_flux_array(s,p) - beta(p-1)**2*J_flux_array(s,p-1))/(delB)/dens_next(p)
+                     rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/((beta(p)+delB)**2*radius_loc) &
+                        *((beta(p)+delB)**2*J_flux_array(s,p+1) - beta(p-1)**2*J_flux_array(s,p-1))/(2.0_WP*delB)/dens_next(p)
                   else                
                      rhs(2+s,p) = rhs(2+s,p) + 1.0_WP/(beta(p)**2*radius_loc) &
                         *(beta(p+1)**2*J_flux_array(s,p+1) - beta(p-1)**2*J_flux_array(s,p-1))/(2.0_WP*delB)/dens_next(p)
@@ -440,7 +454,7 @@ module sphericalmult
          /(maxval(abs(Y_full(:,NB)-Y_full(:,NB-1)))/(delB*radius_loc)))
      return
 
-     contains 
+     contains
 
       subroutine evaluate_function(massfracs_s, fvec)
          implicit none
@@ -466,21 +480,13 @@ module sphericalmult
          
          ! Compute gradient using LOCAL ghost point
          X_grad_local(:) = (X_ghost(:) - X_full(:,NB-1))/(2.0_WP*delB*radius_loc)
-         !X_grad_local = 0.0_WP
+
          ! Compute diffusion fluxes
          call dropmixture_computedifffluxes(Y_full(:,NB), X_grad_local, temp_next(NB), J_flux_local)
          ! Residual
-         !print *, "X", X_grad_local, X_ghost
-         !print *, "J", J_flux_local
          fvec = (mdot*Y_full(2:nvap_specs,NB) - mdot_vec(2:nvap_specs))/(4.0_WP*pi*radius_loc**2) &
             + J_flux_local(2:nvap_specs)
-         !fvec = (mdot*Y_full(1:nvap_specs-1,NB) - mdot_vec(1:nvap_specs-1))/(4.0_WP*pi*radius**2) & 
-         !   -dens_next(NB)*D_next(NB)*(massfracs_s - Y_full(1:nvap_specs-1,NB-1))/(2.0_WP*radius*delB)
-         !print *, J_flux_local(1:nvap_specs-1), &
-         !   -dens_next(NB)*D_next(NB)*(massfracs_s - Y_full(1:nvap_specs-1,NB-1))/(2.0_WP*radius*delB)
-         !fvec = -(massfracs_s - Y_full(1:nvap_specs-1,NB-1)) + delB* &
-         !               (mdot*Y_full(1:nvap_specs-1,NB)-mdot_vec(1:nvap_specs-1))/(2.0_WP*pi*radius*dens_next(NB)*D_next(NB))
-         !if (any(J_flux_local.ne.0.0_WP)) stop
+         !print *, J_flux_local
       end subroutine evaluate_function
 
       subroutine newton_solve(x, n, tol, maxiter)
@@ -502,12 +508,12 @@ module sphericalmult
             call evaluate_function(x, fvec)
             !print *, "f", fvec
 
-            !print *, x
-            !print *, fvec, maxval(abs(fvec))
+            print *, x
+            print *, fvec, sqrt(sum(fvec**2))
             if (any(x.ne.x)) stop
 
             ! Check convergence
-            if (sqrt(sum(fvec**2)) < tol) then
+            if (sqrt(sum(fvec**2))/(mdot/(4.0_WP*pi*radius_loc**2)) < tol) then
                   !Y_full(:,NB+1) = x
                   deallocate(ipiv)
                   return
@@ -564,13 +570,14 @@ module sphericalmult
       implicit none
 
       integer :: p
-      !$OMP PARALLEL DO PRIVATE(p)
+      !!$OMP PARALLEL DO PRIVATE(p)
       do p=1,NB
           call dropmixture_computedensity(vap_massfracs(:,p),temperature(p),dens_array(p))
+          !call mixture_computedensity((/0.0_WP,vap_massfracs(:,p)/), temperature(p), pressure, .true., dens_array(p))
           call dropmixture_computeconductivity(vap_massfracs(:,p),temperature(p),cond_array(p))
           call dropmixture_computeheatcapacity(vap_massfracs(:,p),temperature(p),cp_array(p))
       end do
-      !$OMP END PARALLEL DO
+      !!$OMP END PARALLEL DO
    end subroutine sphericalmult_updatethermprops
  end module sphericalmult
  
@@ -586,6 +593,9 @@ module sphericalmult
    integer :: s
    real(WP) :: tmp_massfrac
    procedure(FKFUN_INTERFACE) :: sphericalmult_FKFUN
+
+
+   call dropparser_read('Pressure', pressure, 101325.0_WP)
 
    ! PULL CHANGING/INITIAL VARIABLES
    call dropparser_read('Drop type', drop_type, 'DLM')
@@ -644,7 +654,6 @@ module sphericalmult
  
   ! Initialize NVECTOR
     key = 3 ! KINSOL
-    sptype = 0 ! Sparse matrix in CSC format
     call FNVINITS(key, int((2+nvap_specs)*NB-2,8), kinerr)
 
     ! Initialized dense direct
@@ -875,9 +884,11 @@ end subroutine sphericalmult_solve
     !print *, 'update drop'
     
     !max_iter = 100 !TODO set to CFL
-    max_iter = max(1,int(Fo_no))
+    !max_iter = max(1,int(Fo_no))
+    max_iter = 1
+
     dt_temp = delt_glob/max_iter
-    print *, Fo_no, max_iter
+    !print *, Fo_no, max_iter
 
     ! Initial guess
     sol(1:NB-2) = velocity(2:NB-1)
@@ -911,6 +922,7 @@ end subroutine sphericalmult_solve
 
       do s = 1,(nvap_specs)
          yscale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:))
+         yscale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP
          !scale((s+1)*NB+1-2:(s+2)*NB-2) = 1.0_WP/maxval(vap_massfracs(s,:)/dt_temp)
          !fscale((s+1)*NB+1) = 1.0_WP/(maxval(vap_massfracs(s,:))*NB)
       end do
@@ -936,7 +948,7 @@ end subroutine sphericalmult_solve
          vap_massfracs(:,p) = vap_massfracs(:,p)/(sum(vap_massfracs(:,p)))
       end do
 
-      print *, iter, temperature(NB), vap_massfracs(:,NB)
+      !print *, iter, temperature(NB), vap_massfracs(:,NB)
       !stop
       call sphericalmult_updatethermprops
       
