@@ -99,7 +99,7 @@ module axisym
         end do
 
         ! Setup cylinder if radius provided
-        if (cyl_rad_in > 0.0_DP) then
+        if (cyl_rad_in .gt. 0.0_DP) then
             cyl_radius = cyl_rad_in
             cyl_center_r = delr /2.0_DP
             cyl_center_z = len_Z / 2.0_DP
@@ -117,7 +117,7 @@ module axisym
         integer :: p, q, i, j, n_samples
         real(DP) :: r_cell, z_cell, r_sample, z_sample
         real(DP) :: dist, count_fluid
-        real(DP) :: dr_sample, dz_sample
+        real(DP) :: dr_sample, delz_sample
 
         n_samples = 5
 
@@ -131,34 +131,34 @@ module axisym
                 dist = sqrt((r_cell - cyl_center_r)**2 + (z_cell - cyl_center_z)**2)
 
                 ! Update indicator function
-                if (dist < cyl_radius) then
+                if (dist .lt. cyl_radius) then
                     indic_func(p,q) = 0.0_DP
                    !zvel(p,q) = inlet_vel*0.8_DP
-                else if (dist > cyl_radius) then
+                else if (dist .gt. cyl_radius) then
                     indic_func(p,q) = 1.0_DP
                 end if
 
                 ! If cell center is far from boundary
-                if (dist < cyl_radius - sqrt(0.5_DP*delr**2 + 0.5_DP*delz**2)) then
+                if (dist .lt. cyl_radius - sqrt(0.5_DP*delr**2 + 0.5_DP*delz**2)) then
                     fluid_frac(p,q) = 0.0_DP
                     cycle
-                else if (dist > cyl_radius + sqrt(0.5_DP*delr**2 + 0.5_DP*delz**2)) then
+                else if (dist .gt. cyl_radius + sqrt(0.5_DP*delr**2 + 0.5_DP*delz**2)) then
                     fluid_frac(p,q) = 1.0_DP
                     cycle
                 end if
 
                 ! If cell is near boundary
                 dr_sample = delr / real(n_samples)
-                dz_sample = delz / real(n_samples)
+                delz_sample = delz / real(n_samples)
 
                 do j = 0, n_samples-1
                     do i = 0, n_samples-1
                         r_sample = r_cell - 0.5_DP*delr + (real(i) + 0.5_DP)*dr_sample
-                        z_sample = z_cell - 0.5_DP*delz + (real(j) + 0.5_DP)*dz_sample
+                        z_sample = z_cell - 0.5_DP*delz + (real(j) + 0.5_DP)*delz_sample
 
                         dist = sqrt((r_sample - cyl_center_r)**2 + (z_sample - cyl_center_z)**2)
 
-                        if (dist > cyl_radius) then
+                        if (dist .gt. cyl_radius) then
                             count_fluid = count_fluid + 1.0_DP
                         end if
                     end do
@@ -189,16 +189,20 @@ module axisym
 
     subroutine reconstruct_indicator_function()
         implicit none
-        integer :: p, q
+        integer :: p, q, iter
+        integer, parameter :: max_iter = 50
+        real(DP), parameter :: bisect_tol = 1.0e-6_DP
+        real(DP) :: target_vof, d_min, d_max, d_mid, vof_mid
 
         real(DP), dimension(NR,NZ) :: x_grad, y_grad, x_norm, y_norm, mag_norm
+        real(DP), dimension(NR,NZ) :: int_dist
         
         do q = 1, NZ
             do p = 1, NR
                 x_grad(p,q) = (fluid_frac(p+1,q) - fluid_frac(p-1,q)) / (2.0_DP*delr)
                 y_grad(p,q) = (fluid_frac(p,q+1) - fluid_frac(p,q-1)) / (2.0_DP*delz)
                 mag_norm(p,q) = sqrt(x_grad(p,q)**2 + y_grad(p,q)**2)
-                if (mag_norm(p,q) > 0.0_DP) then
+                if (mag_norm(p,q) .gt. 0.0_DP) then
                     x_norm(p,q) = x_grad(p,q) / mag_norm(p,q)
                     y_norm(p,q) = y_grad(p,q) / mag_norm(p,q)
                 else
@@ -208,20 +212,10 @@ module axisym
             end do
         end do
 
-        do q = 1, NZ
-            do p = 1, NR
-                if (fluid_frac(p,q) .ge. 0.5_DP) then
-                    indic_func(p,q) = 1.0_DP
-                else
-                    indic_func(p,q) = 0.0_DP
-                end if
-            end do
-        end do
-
         ! Compute Curvature
         do q = 2,NZ
             do p = 2,NR
-                if (mag_norm(p,q) > 1.0e-10_DP) then
+                if (mag_norm(p,q) .gt. 1.0e-10_DP) then
                     curv(p,q) = ( (x_norm(p+1,q) - x_norm(p-1,q)) / (2.0_DP*delr) + &
                                 (y_norm(p,q+1) - y_norm(p,q-1)) / (2.0_DP*delz) )
                 else
@@ -229,8 +223,50 @@ module axisym
                 end if
             end do
         end do
-        
+
+        ! Use bisection to find interface distance that matches volume fraction
+        do q = 1, NZ
+            do p = 1, NR
+                target_vof = fluid_frac(p,q)
+                if (target_vof .gt. 1.0e-6_DP .and. target_vof .lt. (1.0_DP - 1.0e-6_DP)) then
+                    if (mag_norm(p,q) .gt. 1.0e-10_DP) then
+                        d_min = -sqrt(delr**2 + delz**2)
+                        d_max = sqrt(delr**2 + delz**2)
+
+                        ! Bisection
+                        do iter = 1, max_iter
+                            d_mid = 0.5_DP * (d_min + d_max)
+                            call compute_vof_from_distance(d_mid, x_norm(p,q), y_norm(p,q), vof_mid)
+                            if (abs(vof_mid - target_vof) .lt. bisect_tol) then
+                                exit
+                            end if
+                            if (vof_mid .lt. target_vof) then
+                                d_min = d_mid
+                            else
+                                d_max = d_mid
+                            end if
+                        end do
+                        int_dist(p,q) = d_mid
+                    end if
+                end if
+            end do
+        end do
+
     end subroutine reconstruct_indicator_function
+
+    subroutine compute_vof_from_distance(d, nx, ny, vof)
+        implicit none
+        real(DP), intent(in) :: d, nx, ny
+        real(DP), intent(out) :: vof
+        real(DP) :: area
+
+        ! Compute area
+        !TODO: Figure out complex geometry stuff to compute area
+
+
+        vof = area / (delr * delz)
+
+    end subroutine compute_vof_from_distance
 
     subroutine axisym_run(delt_in, t_end)
         use precision
@@ -494,6 +530,7 @@ module axisym
                                          - rvel(p-1,q)*0.5_DP*(fluid_frac(p-1,q)+fluid_frac(p,q)))/delr &
                                             - (zvel(p,q)*0.5_DP*(fluid_frac(p,q+1)+fluid_frac(p,q)) &
                                             - zvel(p,q-1)*0.5_DP*(fluid_frac(p,q-1)+fluid_frac(p,q)))/delz
+                    !TODO implement surface integration of indicator function instead of this
 
                     ! Update variables
                     rvel_new(p,q) = rvel(p,q) + rhs_rmomentum(p,q)*delt
@@ -534,11 +571,11 @@ subroutine axisym_finalize(output_file)
     integer :: i, j, p
 
     p = len_trim(output_file)
-    do while (p > 0 .and. output_file(p:p) /= '/')
+    do while (p .gt. 0 .and. output_file(p:p) /= '/')
         p = p - 1
     end do
 
-    if (p > 0) then
+    if (p .gt. 0) then
         dirpath = output_file(1:p-1)
         write(cmd,'("mkdir -p ",A)') trim(dirpath)
         call execute_command_line(cmd)

@@ -12,12 +12,7 @@ program run_axisym
     real(DP) :: cylinder_radius
     character(len=100) :: output_dir
     character(len=100) :: arg
-    integer :: num_args
     real(DP) :: vel
-
-
-    !    gfortran precision.f90 axisym.f90 run_axisym.f90 -llapack -lopenblas -O3 -o axisym
-    !gfortran precision.f90 axisym.f90 run_axisym.f90 -O3 -o axisym
 
     call get_command_argument(1,arg)
     read(arg,*) num_R

@@ -1,8 +1,25 @@
 Introduction
 axisym.f90 provides the baseline framework for the development of an axisymmetric
-multiphase solver utilizing the Volume of Fluid method. The current formulation of the code
-solves a highly reduced number of equations with minimal physical assumptions. 
+multiphase solver utilizing the Volume of Fluid method on a staggered grid. The current formulation of 
+the code solves a reduced number of equations with several key physical assumptions to be relaxed 
+later. It includes the capability to model the transport two fluids of different densities and has surface 
+tension equations implemented. It has been determined that significantly higher mesh refinement is 
+required to avoid spurious dissipation near the phase interfaces. Unstructured grids and meshing
+are likely vital next steps in this software's development. Development of interface rebuilding
+capability is still in progress.
 
-The code can be compliled gfortran precision.f90 axisym staggered.f90 run axisym.f90 -O3 -o axisym
-Run: ./axisym [NY] [NX] [len Y] [len X] [del t] [end t] [output file] [cylinder rad] [inlet vel]
+Code organization:
+axisym_run.f90 contains the program structure. It reads the input files and calls the appropriate functions
+axisym_staggered.f90 contains all of the CFD computation functions
+
+Compilation:
+The code can be compliled locally or on a compute cluster with gnu compliers with the command
+gfortran precision.f90 axisym_staggered.f90 run_axisym.f90 -O3 -o axisym
+
+Running:
+The following command format is used:
+./axisym [NY] [NX] [len Y] [len X] [del t] [end t] [output file] [cylinder rad] [inlet vel]
 Example Run: ./axisym 40 40 1.0 1.0 0.000001 0.1 ./test.txt 0.25 1.0
+
+Additional notes:
+Python scripts for generating plots found in this report are also located in this directory.

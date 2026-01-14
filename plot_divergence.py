@@ -31,33 +31,23 @@ def read_field(filename):
 
 
 def plot_divergence(input_file, len_R=1.0, len_Z=1.0):
-    # Read data
     data = read_field(input_file)
 
-    div_vel = data["divergence"]  # Divergence is stored in temperature field
+    div_vel = data["divergence"]
 
-    # Get dimensions
-    nz = div_vel.shape[0]  # First dimension is Z (rows in file)
-    nr = div_vel.shape[1]  # Second dimension is R (columns in file)
+    nz = div_vel.shape[0]
+    nr = div_vel.shape[1]
 
-    # Create physical coordinate arrays for cell centers
-    # Divergence is computed at cell centers (1:NR, 1:NZ)
     delr = len_R / nr
     delz = len_Z / nz
 
-    # Cell center coordinates
     r_centers = np.linspace(delr/2, len_R - delr/2, nr)
     z_centers = np.linspace(delz/2, len_Z - delz/2, nz)
 
-    # Create meshgrid (Z, R) for plotting
     Z, R = np.meshgrid(z_centers, r_centers)
 
-    # Create figure
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    # Plot divergence
-    # div_vel is [nz, nr] from file (z_index, r_index)
-    # For contourf: need to transpose to [nr, nz] to match meshgrid orientation
     cf = ax.contourf(Z, R, div_vel.T, levels=50, cmap="viridis")
 
     ax.set_title("Velocity Divergence", fontsize=14)
@@ -75,12 +65,10 @@ def plot_divergence(input_file, len_R=1.0, len_Z=1.0):
 
 
 if __name__ == "__main__":
-    # Default parameters
     input_file = "test.txt"
     len_R = 1.0
     len_Z = 1.0
 
-    # Parse command line arguments
     if len(sys.argv) > 1:
         input_file = sys.argv[1]
     if len(sys.argv) > 2:
