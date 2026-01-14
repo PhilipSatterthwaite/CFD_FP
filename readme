@@ -1,0 +1,8 @@
+Introduction
+axisym.f90 provides the baseline framework for the development of an axisymmetric
+multiphase solver utilizing the Volume of Fluid method. The current formulation of the code
+solves a highly reduced number of equations with minimal physical assumptions. 
+
+The code can be compliled gfortran precision.f90 axisym staggered.f90 run axisym.f90 -O3 -o axisym
+Run: ./axisym [NY] [NX] [len Y] [len X] [del t] [end t] [output file] [cylinder rad] [inlet vel]
+Example Run: ./axisym 40 40 1.0 1.0 0.000001 0.1 ./test.txt 0.25 1.0

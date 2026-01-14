@@ -13,6 +13,7 @@ program run_axisym
     character(len=100) :: output_dir
     character(len=100) :: arg
     integer :: num_args
+    real(DP) :: vel
 
 
     !    gfortran precision.f90 axisym.f90 run_axisym.f90 -llapack -lopenblas -O3 -o axisym
@@ -39,19 +40,15 @@ program run_axisym
     call get_command_argument(7,arg)
     output_dir = trim(arg)
 
-    ! Optional 8th argument: cylinder radius (0 or not provided = no cylinder)
-    num_args = command_argument_count()
-    cylinder_radius = 0.0_DP
-    if (num_args >= 8) then
-        call get_command_argument(8,arg)
-        read(arg,*) cylinder_radius
-    end if
+    call get_command_argument(8,arg)
+    read(arg,*) cylinder_radius
 
-    if (cylinder_radius > 0.0_DP) then
-        call axisym_initialize(num_R, num_Z, length_R, length_Z, cylinder_radius)
-    else
-        call axisym_initialize(num_R, num_Z, length_R, length_Z)
-    end if
+    
+    call get_command_argument(9,arg)
+    read(arg,*) vel
+
+    call axisym_initialize(num_R, num_Z, length_R, length_Z, cylinder_radius, vel)
+   
     call axisym_run(del_time, end_time)
     call axisym_finalize(output_dir)
 
